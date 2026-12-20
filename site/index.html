@@ -2,7 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Market Open">
+<meta name="theme-color" content="#F0F4F8">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
 <title>Market open</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -12,7 +20,7 @@
 :root[data-mode=dark]{color-scheme:dark;--bg:#1E2330;--hi:#283044;--sh:#131722;--ink:#E7EAF1;--mute:#A0A8BA;--blue:#7AA2FF;--g:#34D374;--y:#FACC15;--r:#F87171;--gt:#4ADE80;--yt:#FACC15;--rt:#FCA5A5}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;transition:background .3s,color .3s}
+body{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;transition:background .3s,color .3s}
 .band{padding-block:clamp(20px,3.5vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
 .wrap{max-width:1240px;margin:0 auto}
 .raise{border-radius:1rem;background:var(--bg);box-shadow:-6px -6px 15px var(--hi),6px 6px 15px var(--sh)}
@@ -282,7 +290,7 @@ async function load(){
   if(LIVE)await poll();else keepOpen(render);
  }catch(e){if(!D){$('head').textContent='Data not available yet';$('asof').textContent='The first update runs on the next weekday morning.'}}
 }
-load();setInterval(load,300000);setInterval(poll,30000);document.addEventListener('visibilitychange',poll);
+load();setInterval(load,300000);setInterval(poll,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
 
 // TradingView chart
 const syms=[['S&P 500','FOREXCOM:SPXUSD'],['Nasdaq 100','FOREXCOM:NSXUSD'],['VIX','CAPITALCOM:VIX'],['Dollar','TVC:DXY'],['10Y yield','TVC:US10Y'],['Crude oil','TVC:USOIL']];
