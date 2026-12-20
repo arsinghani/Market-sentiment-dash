@@ -241,7 +241,7 @@ const ro=new ResizeObserver(draw);ro.observe(svg);
 
 
 // near-live quotes through the Cloudflare Worker (leave empty to use the 5-minute data only)
-const LIVE='';
+const LIVE='https://market-sentiment-dash.arsinghani.workers.dev/';
 let liveT=0;
 const sg=(x,d=2,u='%')=>(x>=0?'+':'−')+Math.abs(x).toFixed(d)+u;
 const pc=(a,b)=>b?(a-b)/b*100:0;
@@ -266,7 +266,7 @@ function applyLive(j){
   const gp=D.metrics.find(m=>m.id==='gap');
   if(gp){const sp=(es.hi-es.lo)||1,f=(q.p-es.lo)/sp;gp.v=sg(pc(q.p,es.close),1);gp.sub=f>.9?'at overnight high':f<.1?'at overnight low':'inside range';gp.k=f>.9||f<.1?'y':'g';gp.why={g:'Inside overnight high/low',y:'Pressing an overnight extreme'}[gp.k]}
  }
- liveT=j.t;
+ liveT=Math.max(0,...Object.values(j.q).map(q=>q.t||0));
 }
 async function poll(){
  if(!LIVE||document.hidden)return;
