@@ -1,0 +1,6 @@
+# Cloudflare Worker that relays 30-second quotes to the dashboard.
+# Cloudflare's GitHub build reads this file from the repo root.
+name = "market-sentiment-dash"
+main = "worker/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
