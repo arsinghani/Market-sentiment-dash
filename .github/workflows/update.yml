@@ -2,8 +2,11 @@ name: Update dashboard
 
 on:
   schedule:
-    # every 5 minutes, weekdays, about 6 AM to 5 PM New York time (covers EST and EDT)
-    - cron: "*/5 10-21 * * 1-5"
+    # every 5 minutes from 3 AM ET (Europe open, 4 AM in summer time) to 5 PM ET, weekdays
+    - cron: "*/5 8-21 * * 1-5"
+    # every 15 minutes overnight while futures and Asia trade (Sunday to Thursday evenings ET)
+    - cron: "*/15 22-23 * * 0-4"
+    - cron: "*/15 0-7 * * 1-5"
   push:
     branches: [main]
   workflow_dispatch:
