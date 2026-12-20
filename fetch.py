@@ -3,17 +3,20 @@
 Runs on a schedule in GitHub Actions. Every metric is scored green (g),
 yellow (y) or red (r) with the thresholds shown on the page.
 """
+import io
 import json
 import math
 import sys
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import pandas as pd
 import requests
 import yfinance as yf
 
 ET = ZoneInfo("America/New_York")
 OUT = sys.argv[1] if len(sys.argv) > 1 else "site/data.json"
+SP500_URL = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
 CAL_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 MEGA = ["NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "AVGO"]
 TIER1 = ("CPI", "Non-Farm", "Nonfarm", "FOMC", "Federal Funds", "PCE", "GDP", "Unemployment Rate", "Fed Chair")
@@ -246,10 +249,37 @@ def main():
                             why=f"Average {sign(avg, 1)} across {len(ch)} names",
                             more=", ".join(f"{s} {sign(c, 1)}" for s, c in sorted(ch.items(), key=lambda x: -x[1]))))
 
-    for fn in (futures, vixm, dollar, tenyear, expected, gap, econ, overseas, oil, mega):
+    def breadth():
+        html = requests.get(SP500_URL, timeout=20, headers={"User-Agent": "Mozilla/5.0 (market-dashboard)"}).text
+        syms = [str(x).replace(".", "-") for x in pd.read_html(io.StringIO(html))[0]["Symbol"]]
+        intra = yf.download(syms, period="2d", interval="5m", prepost=True, progress=False, threads=True, auto_adjust=True)["Close"]
+        intra.index = intra.index.tz_convert(ET)
+        day = intra.index[-1].date()
+        today = intra[[i.date() == day for i in intra.index]]
+        last = today.ffill().iloc[-1]
+        daily = yf.download(syms, period="1y", interval="1d", progress=False, threads=True, auto_adjust=True)["Close"]
+        hist = daily[[i.date() < day for i in daily.index]].dropna(how="all")
+        prev = hist.iloc[-1]
+        ch = (last / prev - 1).dropna()
+        adv, dec = int((ch > 0).sum()), int((ch < 0).sum())
+        tot = adv + dec
+        share = adv / tot * 100 if tot else 50
+        now_px = last.fillna(prev)
+        a50 = float((now_px > hist.tail(50).mean()).mean() * 100)
+        a200 = float((now_px > hist.tail(200).mean()).mean() * 100)
+        rsp, spy = change("RSP")[1], change("SPY")[1]
+        k = "y" if tot < 50 else "g" if share >= 60 else "r" if share <= 40 else "y"
+        why = "Too few pre-market trades to judge" if tot < 50 else {"g": "Most stocks rising", "r": "Most stocks falling", "y": "Split market"}[k]
+        metrics.append(dict(id="breadth", name="Breadth", v=f"{share:.0f}%", sub=f"{adv} up / {dec} down", k=k, why=why,
+                            more=f"S&P 500 stocks advancing: {adv}, declining: {dec} ({tot} of {len(syms)} traded). "
+                                 f"{a50:.0f}% are above their 50-day average and {a200:.0f}% above their 200-day. "
+                                 f"Equal-weight RSP {sign(rsp)} vs. SPY {sign(spy)}: "
+                                 + ("the average stock is keeping up." if rsp >= spy else "the rally is narrow, led by the biggest names.")))
+
+    for fn in (futures, vixm, dollar, tenyear, expected, gap, econ, overseas, oil, mega, breadth):
         safe(fn)
 
-    order = ["es", "nq", "vix", "dxy", "tnx", "em", "gap", "econ", "os", "oil", "earn"]
+    order = ["es", "nq", "vix", "breadth", "dxy", "tnx", "em", "gap", "econ", "os", "oil", "earn"]
     metrics.sort(key=lambda m: order.index(m["id"]))
     out = dict(updated=int(now.timestamp()), updated_et=now.strftime("%a %b %-d, %-I:%M %p ET"),
                metrics=metrics, events=events, es=es, base=base, errors=errors)
