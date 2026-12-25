@@ -64,7 +64,7 @@ class Diagnose(unittest.TestCase):
         problems, reason = check.diagnose(sat, [run(900, now=sat)], live(-3420), QUOTES)
         self.assertEqual((problems["refresh_gaps"], reason), (check.UNKNOWN, None))
         sunday = datetime(2026, 12, 27, 22, 10, tzinfo=timezone.utc)
-        problems, reason = check.diagnose(sunday, [run(2900, now=sunday)], live(), QUOTES)
+        problems, reason = check.diagnose(sunday, [run(2900, now=sunday)], live(-3420), QUOTES)
         self.assertEqual((problems["refresh_gaps"], reason), (None, "refresh is due"))
         for day, hour, want in ((25, 21, 5), (25, 22, None), (27, 21, None), (27, 22, 15), (28, 7, 15), (28, 8, 5)):
             self.assertEqual(check.target_minutes(datetime(2026, 12, day, hour, tzinfo=timezone.utc)), want)
