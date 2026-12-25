@@ -1,3 +1,7 @@
 name = "market-sentiment-dash"
 main = "worker.js"
 compatibility_date = "2026-12-01"
+
+# UTC. Together these cover Sunday 22:00 to Friday 22:00, the same week as update.yml.
+[triggers]
+crons = ["*/5 22-23 * * SUN", "*/5 * * * MON-THU", "*/5 0-21 * * FRI"]

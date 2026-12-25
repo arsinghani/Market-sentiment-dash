@@ -1,0 +1,36 @@
+name: Monitor dashboard
+run-name: Monitor dashboard (${{ inputs.source || github.event_name }})
+
+on:
+  # the Cloudflare Worker starts this every 5 minutes; see worker/worker.js
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Who started this check
+        default: manual
+  # right after every refresh, so a failure is retried at once
+  workflow_run:
+    workflows: [Update dashboard]
+    types: [completed]
+  # backup only: GitHub skips most frequent schedules
+  schedule:
+    - cron: "7,37 * * * *"
+
+permissions:
+  contents: read
+  actions: write
+  checks: read
+  issues: write
+
+concurrency:
+  group: monitor
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 monitor/check.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

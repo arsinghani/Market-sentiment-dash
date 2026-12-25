@@ -18,6 +18,8 @@ ET = ZoneInfo("America/New_York")
 OUT = sys.argv[1] if len(sys.argv) > 1 else "site/data.json"
 SP500_URL = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
 CAL_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+PUBLISHED_URL = "https://arsinghani.github.io/Market-sentiment-dash/data.json"
+MIN_METRICS = 6  # with fewer than this, fail the run so the last good page stays up
 MEGA = ["NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "AVGO"]
 TIER1 = ("CPI", "Non-Farm", "Nonfarm", "FOMC", "Federal Funds", "PCE", "GDP", "Unemployment Rate", "Fed Chair")
 
@@ -97,6 +99,18 @@ def session_window(df, now):
     if on.empty:
         on = df.tail(1)
     return on, close4
+
+
+def failing_since(errors, now_ts):
+    """When each failing feed first failed, carried over from the published page."""
+    names = [e.split(":")[0] for e in errors]
+    if not names:
+        return {}
+    try:
+        before = requests.get(PUBLISHED_URL, timeout=20).json().get("failing", {})
+    except Exception:
+        before = {}
+    return {n: before.get(n, now_ts) for n in names}
 
 
 def main():
@@ -282,12 +296,14 @@ def main():
     order = ["es", "nq", "vix", "breadth", "dxy", "tnx", "em", "gap", "econ", "os", "oil", "earn"]
     metrics.sort(key=lambda m: order.index(m["id"]))
     out = dict(updated=int(now.timestamp()), updated_et=now.strftime("%a %b %-d, %-I:%M %p ET"),
-               metrics=metrics, events=events, es=es, base=base, errors=errors)
+               metrics=metrics, events=events, es=es, base=base, errors=errors, failing=failing_since(errors, int(now.timestamp())))
     with open(OUT, "w") as f:
         json.dump(out, f, separators=(",", ":"))
     print(f"wrote {len(metrics)} metrics, {len(events)} events, {len(errors)} errors")
     for e in errors:
         print("  ", e)
+    if len(metrics) < MIN_METRICS:
+        sys.exit(f"only {len(metrics)} metrics, need {MIN_METRICS}")
 
 
 if __name__ == "__main__":
