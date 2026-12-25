@@ -8,3 +8,6 @@ workers_dev = true
 # UTC. Together these cover Sunday 22:00 to Friday 22:00, the same week as update.yml.
 [triggers]
 crons = ["*/5 22-23 * * SUN", "*/5 * * * MON-THU", "*/5 0-21 * * FRI"]
+
+# Cloudflare needs this block, even empty, to build pull requests.
+[previews]
