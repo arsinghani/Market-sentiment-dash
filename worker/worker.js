@@ -14,7 +14,7 @@ async function quote(sym) {
 
 // Every 5 minutes on market days, start the monitor workflow (see monitor/RUNBOOK.md).
 // GitHub's own scheduler skips most runs, so the clock lives here.
-const MONITOR = "https://api.github.com/repos/arsinghani/market-sentiment-dash/actions/workflows/monitor.yml/dispatches";
+const MONITOR = "https://api.github.com/repos/arsinghani/Market-sentiment-dash/actions/workflows/monitor.yml/dispatches";
 
 async function startMonitor(token) {
   if (!token) throw new Error("GH_DISPATCH_TOKEN secret is not set");

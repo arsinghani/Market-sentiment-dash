@@ -15,7 +15,7 @@ The limits (how many failures, how long a gap) are the constants at the top of `
 
 ## How to respond
 
-1. List [open incidents](https://github.com/arsinghani/market-sentiment-dash/issues?q=is%3Aopen+label%3Adashboard-incident+author%3Aapp%2Fgithub-actions).
+1. List [open incidents](https://github.com/arsinghani/Market-sentiment-dash/issues?q=is%3Aopen+label%3Adashboard-incident+author%3Aapp%2Fgithub-actions).
    None open means nothing to do.
 2. Read the JSON block in the issue. `problem` names the section below; `evidence` says what was seen.
 3. Follow that section. Run `python monitor/check.py --dry-run` to see the current state without changing anything.
@@ -45,7 +45,7 @@ Three or more refreshes failed in a row. Tries continue every 15 minutes or so. 
 
 More than 60 minutes passed between refreshes in the last 3 hours, so the clock is not ticking.
 
-- Look at the [monitor runs](https://github.com/arsinghani/market-sentiment-dash/actions/workflows/monitor.yml).
+- Look at the [monitor runs](https://github.com/arsinghani/Market-sentiment-dash/actions/workflows/monitor.yml).
   Runs named `(cloudflare)` should appear every 5 minutes.
 - None at all: the Worker cannot start them. The usual cause is that the `GH_DISPATCH_TOKEN` secret is
   missing or expired. The owner makes a new one: see [Clock setup](#clock-setup).
@@ -92,4 +92,4 @@ Done once by the owner, and again if the token expires:
 ## Changing the responder
 
 Point any agent or script at this file. To try a simpler agent, give it only this instruction:
-"Follow monitor/RUNBOOK.md in arsinghani/market-sentiment-dash." Nothing in the monitor needs to change.
+"Follow monitor/RUNBOOK.md in arsinghani/Market-sentiment-dash." Nothing in the monitor needs to change.

@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-REPO = os.environ.get("GITHUB_REPOSITORY", "arsinghani/market-sentiment-dash")
+REPO = os.environ.get("GITHUB_REPOSITORY", "arsinghani/Market-sentiment-dash")
 SITE_DATA = "https://arsinghani.github.io/Market-sentiment-dash/data.json"
 QUOTES = "https://market-sentiment-dash.arsinghani.workers.dev/"
 WORKFLOW = "update.yml"
