@@ -1,6 +1,8 @@
 name: Update dashboard
 
 on:
+  # GitHub skips most of these, so monitor.yml starts the refreshes that are due.
+  # If the hours change, change week_window and target_minutes in monitor/check.py too.
   schedule:
     # every 5 minutes from 3 AM ET (Europe open, 4 AM in summer time) to 5 PM ET, weekdays
     - cron: "*/5 8-21 * * 1-5"
@@ -18,11 +20,12 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false # never cut off a publish halfway
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url || steps.deploy2.outputs.page_url }}

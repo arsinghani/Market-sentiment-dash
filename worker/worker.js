@@ -12,7 +12,24 @@ async function quote(sym) {
   return { p: closes.length ? closes[closes.length - 1] : res.meta.regularMarketPrice, t: res.meta.regularMarketTime };
 }
 
+// Every 5 minutes on market days, start the monitor workflow (see monitor/RUNBOOK.md).
+// GitHub's own scheduler skips most runs, so the clock lives here.
+const MONITOR = "https://api.github.com/repos/arsinghani/Market-sentiment-dash/actions/workflows/monitor.yml/dispatches";
+
+async function startMonitor(token) {
+  if (!token) throw new Error("GH_DISPATCH_TOKEN secret is not set");
+  const r = await fetch(MONITOR, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "market-sentiment-dash" },
+    body: JSON.stringify({ ref: "main", inputs: { source: "cloudflare" } }),
+  });
+  if (!r.ok) throw new Error(`GitHub ${r.status}: ${await r.text()}`);
+}
+
 export default {
+  async scheduled(event, env, ctx) {
+    await startMonitor(env.GH_DISPATCH_TOKEN);
+  },
   async fetch(req, env, ctx) {
     const cors = { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json", "Cache-Control": "public, max-age=20" };
     const cache = caches.default;
