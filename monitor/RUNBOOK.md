@@ -48,7 +48,9 @@ More than 60 minutes passed between refreshes in the last 3 hours, so the clock 
 - Look at the [monitor runs](https://github.com/arsinghani/Market-sentiment-dash/actions/workflows/monitor.yml).
   Runs named `(cloudflare)` should appear every 5 minutes.
 - None at all: the Worker cannot start them. The usual cause is that the `GH_DISPATCH_TOKEN` secret is
-  missing or expired. The owner makes a new one: see [Clock setup](#clock-setup).
+  missing or expired. Open <https://market-sentiment-dash.arsinghani.workers.dev/>: `clock_secret` false means
+  it is missing or misnamed; true means GitHub refuses it (expired, revoked, or without Actions write access).
+  The owner fixes it: see [Clock setup](#clock-setup).
 - They appear but refreshes do not follow: open the latest monitor run and read its report.
 
 The issue clears after 3 hours of steady refreshes.

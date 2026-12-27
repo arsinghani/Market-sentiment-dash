@@ -8,7 +8,8 @@ async function quote(sym) {
   if (!r.ok) throw new Error(`${sym} ${r.status}`);
   const j = await r.json();
   const res = j.chart.result[0];
-  const closes = res.indicators.quote[0].close.filter((v) => v != null);
+  // Yahoo leaves out `close` on days without trades (weekends, holidays); use the last price then.
+  const closes = (res.indicators.quote[0].close || []).filter((v) => v != null);
   return { p: closes.length ? closes[closes.length - 1] : res.meta.regularMarketPrice, t: res.meta.regularMarketTime };
 }
 
@@ -36,7 +37,8 @@ export default {
     const key = new Request(new URL("/q", req.url).toString());
     const hit = await cache.match(key);
     if (hit) return hit;
-    const out = { t: Math.floor(Date.now() / 1000), q: {} };
+    // clock_secret only says whether the secret exists, so a missing one can be spotted from outside
+    const out = { t: Math.floor(Date.now() / 1000), q: {}, clock_secret: Boolean(env.GH_DISPATCH_TOKEN) };
     await Promise.all(SYMS.map(async (s) => { try { out.q[s] = await quote(s); } catch (e) {} }));
     const res = new Response(JSON.stringify(out), { headers: cors });
     ctx.waitUntil(cache.put(key, res.clone()));
