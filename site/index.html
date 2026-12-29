@@ -146,10 +146,11 @@ button:focus-visible,a:focus-visible,summary:focus-visible,textarea:focus-visibl
 <section class="band">
 <div class="wrap">
   <div class="panel raise">
-    <h2>Latest news</h2>
+    <h2>Live world news</h2>
+    <div class="tabs" id="newstabs"><button type="button" data-n="world">World and macro</button><button type="button" data-n="stocks">Stocks</button></div>
     <div class="tv well" id="news"></div>
     <div class="links" style="margin-top:18px"><a href="https://app.hafnium.ai" target="_blank" rel="noopener">Open Hafnium AI</a></div>
-    <p class="note">Stock market headlines by TradingView. Hafnium AI opens in a new tab and needs its own login.</p>
+    <p class="note">World and macro headlines by <a href="https://www.financialjuice.com" target="_blank" rel="noopener" style="color:var(--blue)">FinancialJuice</a>, which may run behind its paid feed. Stock headlines by TradingView. Hafnium AI opens in a new tab and needs its own login.</p>
   </div>
 </div>
 </section>
@@ -323,13 +324,24 @@ function tape(){
  t.textContent=JSON.stringify({symbols:[{proName:'FOREXCOM:SPXUSD',title:'S&P 500'},{proName:'FOREXCOM:NSXUSD',title:'Nasdaq 100'},{proName:'CAPITALCOM:VIX',title:'VIX'},{proName:'TVC:DXY',title:'Dollar'},{proName:'TVC:US10Y',title:'10Y'},{proName:'TVC:USOIL',title:'WTI'}],showSymbolLogo:false,isTransparent:true,displayMode:'adaptive',colorTheme:document.documentElement.dataset.mode==='dark'?'dark':'light',locale:'en'});
  box.firstChild.appendChild(t);
 }
-// TradingView news headlines
+// news: FinancialJuice for world events, TradingView for stocks
+let feed='world';
 function news(){
- const box=$('news');box.innerHTML='<div class="tradingview-widget-container" style="height:100%;width:100%"><div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div></div>';
+ $('newstabs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.n===feed));
+ const box=$('news'),dark=document.documentElement.dataset.mode==='dark',css=getComputedStyle(document.documentElement);
+ if(feed==='world'){
+  const hex=n=>css.getPropertyValue(n).trim().replace('#','');
+  const q=new URLSearchParams({wtype:'NEWS',mode:dark?'Dark':'Light',container:'news',width:'100%',height:'100%',backC:hex('--bg'),fontC:hex('--ink'),affurl:''});
+  box.innerHTML='<iframe title="World and macro headlines by FinancialJuice" style="width:100%;height:100%;border:0"></iframe>';
+  box.firstChild.src='https://feed.financialjuice.com/widgets/headlines.aspx?'+q;
+  return;
+ }
+ box.innerHTML='<div class="tradingview-widget-container" style="height:100%;width:100%"><div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div></div>';
  const s=document.createElement('script');s.src='https://s3.tradingview.com/external-embedding/embed-widget-timeline.js';s.async=true;
- s.textContent=JSON.stringify({feedMode:'market',market:'stock',displayMode:'regular',isTransparent:true,colorTheme:document.documentElement.dataset.mode==='dark'?'dark':'light',width:'100%',height:'100%',locale:'en'});
+ s.textContent=JSON.stringify({feedMode:'market',market:'stock',displayMode:'regular',isTransparent:true,colorTheme:dark?'dark':'light',width:'100%',height:'100%',locale:'en'});
  box.firstChild.appendChild(s);
 }
+$('newstabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;feed=b.dataset.n;news()});
 // color mode
 const md=$('modes');
 const setM=m=>{document.documentElement.dataset.mode=m;md.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));draw();tv();tape();news()};
