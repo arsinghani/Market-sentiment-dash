@@ -146,6 +146,17 @@ button:focus-visible,a:focus-visible,summary:focus-visible,textarea:focus-visibl
 <section class="band">
 <div class="wrap">
   <div class="panel raise">
+    <h2>Latest news</h2>
+    <div class="tv well" id="news"></div>
+    <div class="links" style="margin-top:18px"><a href="https://app.hafnium.ai" target="_blank" rel="noopener">Open Hafnium AI</a></div>
+    <p class="note">Stock market headlines by TradingView. Hafnium AI opens in a new tab and needs its own login.</p>
+  </div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+  <div class="panel raise">
     <h2>Charts</h2>
     <div class="tabs" id="tabs"></div>
     <div class="tv well" id="tv"></div>
@@ -312,9 +323,16 @@ function tape(){
  t.textContent=JSON.stringify({symbols:[{proName:'FOREXCOM:SPXUSD',title:'S&P 500'},{proName:'FOREXCOM:NSXUSD',title:'Nasdaq 100'},{proName:'CAPITALCOM:VIX',title:'VIX'},{proName:'TVC:DXY',title:'Dollar'},{proName:'TVC:US10Y',title:'10Y'},{proName:'TVC:USOIL',title:'WTI'}],showSymbolLogo:false,isTransparent:true,displayMode:'adaptive',colorTheme:document.documentElement.dataset.mode==='dark'?'dark':'light',locale:'en'});
  box.firstChild.appendChild(t);
 }
+// TradingView news headlines
+function news(){
+ const box=$('news');box.innerHTML='<div class="tradingview-widget-container" style="height:100%;width:100%"><div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div></div>';
+ const s=document.createElement('script');s.src='https://s3.tradingview.com/external-embedding/embed-widget-timeline.js';s.async=true;
+ s.textContent=JSON.stringify({feedMode:'market',market:'stock',displayMode:'regular',isTransparent:true,colorTheme:document.documentElement.dataset.mode==='dark'?'dark':'light',width:'100%',height:'100%',locale:'en'});
+ box.firstChild.appendChild(s);
+}
 // color mode
 const md=$('modes');
-const setM=m=>{document.documentElement.dataset.mode=m;md.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));draw();tv();tape()};
+const setM=m=>{document.documentElement.dataset.mode=m;md.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));draw();tv();tape();news()};
 setM(document.documentElement.dataset.mode);
 md.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;setM(b.dataset.m);try{localStorage.setItem('mode',b.dataset.m)}catch(x){}});
 }

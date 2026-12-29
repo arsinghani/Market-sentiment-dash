@@ -2,7 +2,8 @@
 
 A pre-market sentiment dashboard: one red, yellow or green circle per driver of the open
 (futures, VIX, dollar, 10Y yield, expected move, gap, econ events, overseas, oil, mega-caps),
-plus an overnight ES chart, today's US calendar and TradingView charts.
+plus an overnight ES chart, today's US calendar, TradingView news and charts,
+and a link to Hafnium AI (its terms don't allow showing its content on a public page).
 
 - `fetch.py` pulls quotes from Yahoo Finance and the Forex Factory weekly calendar and writes `site/data.json`.
 - `.github/workflows/update.yml` runs it every 5 minutes on weekdays from about 3 AM to 5 PM ET, and every 15 minutes overnight and deploys `site/` to GitHub Pages.
