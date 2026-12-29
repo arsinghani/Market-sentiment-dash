@@ -14,6 +14,8 @@ import pandas as pd
 import requests
 import yfinance as yf
 
+import news as world
+
 ET = ZoneInfo("America/New_York")
 OUT = sys.argv[1] if len(sys.argv) > 1 else "site/data.json"
 SP500_URL = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
@@ -101,15 +103,18 @@ def session_window(df, now):
     return on, close4
 
 
-def failing_since(errors, now_ts):
+def published():
+    """The page's current data, or {} when it cannot be read."""
+    try:
+        return requests.get(PUBLISHED_URL, timeout=20).json()
+    except Exception:
+        return {}
+
+
+def failing_since(errors, now_ts, page):
     """When each failing feed first failed, carried over from the published page."""
     names = [e.split(":")[0] for e in errors]
-    if not names:
-        return {}
-    try:
-        before = requests.get(PUBLISHED_URL, timeout=20).json().get("failing", {})
-    except Exception:
-        before = {}
+    before = page.get("failing", {})
     return {n: before.get(n, now_ts) for n in names}
 
 
@@ -290,13 +295,20 @@ def main():
                                  f"Equal-weight RSP {sign(rsp)} vs. SPY {sign(spy)}: "
                                  + ("the average stock is keeping up." if rsp >= spy else "the rally is narrow, led by the biggest names.")))
 
-    for fn in (futures, vixm, dollar, tenyear, expected, gap, econ, overseas, oil, mega, breadth):
+    page = published()
+    feed = page.get("news", {})  # headlines carry over, so each run reads only the newest files
+
+    def news():
+        feed.update(world.update(feed, int(now.timestamp())))
+
+    for fn in (futures, vixm, dollar, tenyear, expected, gap, econ, overseas, oil, mega, breadth, news):
         safe(fn)
 
     order = ["es", "nq", "vix", "breadth", "dxy", "tnx", "em", "gap", "econ", "os", "oil", "earn"]
     metrics.sort(key=lambda m: order.index(m["id"]))
     out = dict(updated=int(now.timestamp()), updated_et=now.strftime("%a %b %-d, %-I:%M %p ET"),
-               metrics=metrics, events=events, es=es, base=base, errors=errors, failing=failing_since(errors, int(now.timestamp())))
+               metrics=metrics, events=events, news=feed, es=es, base=base, errors=errors,
+               failing=failing_since(errors, int(now.timestamp()), page))
     with open(OUT, "w") as f:
         json.dump(out, f, separators=(",", ":"))
     print(f"wrote {len(metrics)} metrics, {len(events)} events, {len(errors)} errors")

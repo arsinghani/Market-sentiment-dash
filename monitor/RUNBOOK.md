@@ -67,10 +67,11 @@ Check <https://www.githubstatus.com> for a Pages problem, then the deploy step i
 
 ## feeds_down
 
-The page works but one or more circles have been missing for over an hour. `feeds_failing_since` gives the
+The page works but one or more circles have been missing, or the news list has not updated, for over an hour. `feeds_failing_since` gives the
 function name in `fetch.py`, and `errors` gives the message. Usual causes:
 
 - **econ**: the Forex Factory calendar URL or format changed.
+- **news**: GDELT is late or its file format changed. Older headlines stay on the page for a day. See `news.py`.
 - **breadth**: the Wikipedia S&P 500 table changed.
 - **anything else**: Yahoo renamed or dropped a symbol.
 
