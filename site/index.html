@@ -73,6 +73,12 @@ ul{list-style:none;margin:0;padding:0}
 .ev time{font-weight:700;font-variant-numeric:tabular-nums}
 .ev .dot{margin-top:6px}
 .ev span small{display:block;color:var(--mute);font-size:14px}
+.news{max-height:clamp(360px,55vh,560px);overflow-y:auto;padding:6px 18px}
+.news li{grid-template-columns:5em minmax(0,1fr)}
+.news li.day{display:block;font-weight:700;color:var(--mute);font-size:14px}
+.news a{color:inherit;text-decoration:none;font-weight:600}
+.news a:hover{color:var(--blue);text-decoration:underline}
+.note a{color:var(--blue)}
 .links{display:flex;flex-wrap:wrap;gap:14px;margin-top:4px}
 .links a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:12px;color:var(--blue);text-decoration:none;font-weight:600;font-size:15px;background:var(--bg);box-shadow:-4px -4px 10px var(--hi),4px 4px 10px var(--sh);transition:box-shadow .25s ease}
 .links a:hover{box-shadow:-6px -6px 14px var(--hi),6px 6px 14px var(--sh)}
@@ -147,10 +153,9 @@ button:focus-visible,a:focus-visible,summary:focus-visible,textarea:focus-visibl
 <div class="wrap">
   <div class="panel raise">
     <h2>Live world news</h2>
-    <div class="tabs" id="newstabs"><button type="button" data-n="world">World and macro</button><button type="button" data-n="stocks">Stocks</button></div>
-    <div class="tv well" id="news"></div>
+    <div class="well news"><ul class="ev" id="news"></ul></div>
     <div class="links" style="margin-top:18px"><a href="https://app.hafnium.ai" target="_blank" rel="noopener">Open Hafnium AI</a></div>
-    <p class="note">World and macro headlines by <a href="https://www.financialjuice.com" target="_blank" rel="noopener" style="color:var(--blue)">FinancialJuice</a>, which may run behind its paid feed. Stock headlines by TradingView. Hafnium AI opens in a new tab and needs its own login.</p>
+    <p class="note">Newest first, times in ET. New headlines arrive about every 15 minutes, when the page updates. Found by the <a href="https://www.gdeltproject.org/">GDELT Project</a>, which tracks news worldwide. Hafnium AI opens in a new tab and needs its own login.</p>
   </div>
 </div>
 </section>
@@ -219,6 +224,7 @@ function render(){
  $('detail').className='detail raise';
  const ev=D.events||[];
  $('ev').innerHTML=ev.length?ev.map(e=>`<li><time>${esc(e.t)}</time><span class="dot" style="background:${col[kk(e.k)]}"></span><span>${esc(e.n)}${e.s?`<small>${esc(e.s)}</small>`:''}</span></li>`).join(''):'<li><span></span><span></span><span>No high or medium impact US events today.</span></li>';
+ news((D.news||{}).items||[]);
  const es=D.es||{};
  if(es.em){
   const lo=es.close-es.em,hi=es.close+es.em,pos=v=>Math.max(0,Math.min(100,(v-lo)/(hi-lo)*100)).toFixed(1),f=v=>Math.round(v).toLocaleString('en-US');
@@ -227,6 +233,18 @@ function render(){
   $('emends').innerHTML=`<span>${f(lo)}</span><span>${f(hi)}</span>`;
  }
  draw();
+}
+let newsKey='';
+function news(items){
+ const key=items.map(i=>i.u).join();
+ if(key===newsKey&&$('news').innerHTML)return; // unchanged, so keep the reader's scroll position
+ newsKey=key;
+ const f=(t,o)=>new Date(t*1000).toLocaleString('en-US',{timeZone:'America/New_York',...o});
+ let day='';
+ $('news').innerHTML=items.filter(i=>/^https?:\/\//.test(i.u)).map(i=>{
+  const d=f(i.ts,{weekday:'long',month:'short',day:'numeric'}),h=d===day?'':`<li class="day">${d}</li>`;day=d;
+  return `${h}<li><time>${f(i.ts,{hour:'numeric',minute:'2-digit'})}</time><span><a href="${esc(i.u)}" target="_blank" rel="noopener noreferrer">${esc(i.n)}</a><small>${esc(i.s)}</small></span></li>`;
+ }).join('')||'<li class="day">No headlines yet. They appear with the next update.</li>';
 }
 $('grid').addEventListener('click',e=>{
  const b=e.target.closest('.m');if(!b||!D)return;
@@ -299,7 +317,8 @@ async function load(){
   const r=await fetch('data.json?'+Date.now(),{cache:'no-store'});
   if(!r.ok)throw new Error(r.status);
   D=await r.json();
-  if(LIVE)await poll();else keepOpen(render);
+  keepOpen(render); // show the page even when the quote relay is down
+  await poll();
  }catch(e){if(!D){$('head').textContent='Data not available yet';$('asof').textContent='The first update runs on the next weekday morning.'}}
 }
 load();setInterval(load,300000);setInterval(poll,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
@@ -324,27 +343,9 @@ function tape(){
  t.textContent=JSON.stringify({symbols:[{proName:'FOREXCOM:SPXUSD',title:'S&P 500'},{proName:'FOREXCOM:NSXUSD',title:'Nasdaq 100'},{proName:'CAPITALCOM:VIX',title:'VIX'},{proName:'TVC:DXY',title:'Dollar'},{proName:'TVC:US10Y',title:'10Y'},{proName:'TVC:USOIL',title:'WTI'}],showSymbolLogo:false,isTransparent:true,displayMode:'adaptive',colorTheme:document.documentElement.dataset.mode==='dark'?'dark':'light',locale:'en'});
  box.firstChild.appendChild(t);
 }
-// news: FinancialJuice for world events, TradingView for stocks
-let feed='world';
-function news(){
- $('newstabs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.n===feed));
- const box=$('news'),dark=document.documentElement.dataset.mode==='dark',css=getComputedStyle(document.documentElement);
- if(feed==='world'){
-  const hex=n=>css.getPropertyValue(n).trim().replace('#','');
-  const q=new URLSearchParams({wtype:'NEWS',mode:dark?'Dark':'Light',container:'news',width:'100%',height:'100%',backC:hex('--bg'),fontC:hex('--ink'),affurl:''});
-  box.innerHTML='<iframe title="World and macro headlines by FinancialJuice" style="width:100%;height:100%;border:0"></iframe>';
-  box.firstChild.src='https://feed.financialjuice.com/widgets/headlines.aspx?'+q;
-  return;
- }
- box.innerHTML='<div class="tradingview-widget-container" style="height:100%;width:100%"><div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div></div>';
- const s=document.createElement('script');s.src='https://s3.tradingview.com/external-embedding/embed-widget-timeline.js';s.async=true;
- s.textContent=JSON.stringify({feedMode:'market',market:'stock',displayMode:'regular',isTransparent:true,colorTheme:dark?'dark':'light',width:'100%',height:'100%',locale:'en'});
- box.firstChild.appendChild(s);
-}
-$('newstabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;feed=b.dataset.n;news()});
 // color mode
 const md=$('modes');
-const setM=m=>{document.documentElement.dataset.mode=m;md.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));draw();tv();tape();news()};
+const setM=m=>{document.documentElement.dataset.mode=m;md.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));draw();tv();tape()};
 setM(document.documentElement.dataset.mode);
 md.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;setM(b.dataset.m);try{localStorage.setItem('mode',b.dataset.m)}catch(x){}});
 }
