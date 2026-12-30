@@ -80,8 +80,8 @@ class Diagnose(unittest.TestCase):
 
     def test_feeds(self):
         t = NOW.timestamp()
-        self.assertEqual(self.check(steady(), live(failing={"econ": t - 600}))[0], set())
-        self.assertEqual(self.check(steady(), live(failing={"econ": t - 4000}))[0], {"feeds_down"})
+        self.assertEqual(self.check(steady(), live(failing={"econ": t - 300}))[0], set())
+        self.assertEqual(self.check(steady(), live(failing={"econ": t - 900}))[0], {"feeds_down"})
 
     def test_quotes(self):
         self.assertEqual(self.check(steady(), quotes=None)[0], {"quotes_down"})
