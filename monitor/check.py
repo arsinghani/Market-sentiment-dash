@@ -27,7 +27,7 @@ MAX_FAILURES = 3        # failed refreshes in a row before it counts as an incid
 BACKOFF_MIN = 15        # minutes between further tries once MAX_FAILURES is reached
 MAX_GAP_MIN = 60        # longest acceptable time between refreshes
 GAP_LOOKBACK_H = 3
-FEED_GRACE_MIN = 60     # a data feed may be down this long before it counts
+FEED_GRACE_MIN = 10     # a data feed may be down this long (about 3 refreshes) before it counts
 PUBLISH_LAG_MIN = 20    # GitHub Pages can serve a cached copy for about 10 minutes
 MIN_QUOTES = 4          # of the 6 symbols the quote relay returns
 

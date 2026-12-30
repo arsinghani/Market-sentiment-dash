@@ -20,6 +20,9 @@ SP500_URL = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
 CAL_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 PUBLISHED_URL = "https://arsinghani.github.io/Market-sentiment-dash/data.json"
 MIN_METRICS = 6  # with fewer than this, fail the run so the last good page stays up
+CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
+NAMES = dict(es="S&P futures", nq="Nasdaq futures", vix="VIX", breadth="Breadth", dxy="Dollar (DXY)", tnx="10Y yield",
+             em="Expected move", gap="Gap", econ="Econ events", os="Overseas", oil="Oil (WTI)", earn="Mega-caps")
 MEGA = ["NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "AVGO"]
 TIER1 = ("CPI", "Non-Farm", "Nonfarm", "FOMC", "Federal Funds", "PCE", "GDP", "Unemployment Rate", "Fed Chair")
 
@@ -60,6 +63,27 @@ def last(sym):
 def change(sym):
     p, l = prev_close(sym), last(sym)
     return l, pct(l, p), p
+
+
+def daily(sym, today):
+    """Backup for when Yahoo's intraday bars are missing: today's and the previous day's daily bar."""
+    r = requests.get(CHART_URL + sym, params=dict(interval="1d", range="10d"), timeout=20, headers={"User-Agent": "Mozilla/5.0"})
+    r.raise_for_status()
+    res = r.json()["chart"]["result"][0]
+    q = res["indicators"]["quote"][0]
+    rows = [(datetime.fromtimestamp(t, ET).date(), h, lo, c) for t, h, lo, c in zip(res["timestamp"], q["high"], q["low"], q["close"])
+            if None not in (h, lo, c)]
+    before = [x for x in rows if x[0] < today]
+    if not before or rows[-1][0] != today:
+        raise RuntimeError(f"no intraday or daily data for {sym}")
+    meta = res["meta"]
+    price = float(meta["regularMarketPrice"])
+    out = dict(last=price, asof=int(meta["regularMarketTime"]), close=float(before[-1][3]))
+    for hi, lo in (rows[-1][1:3], (meta.get("regularMarketDayHigh"), meta.get("regularMarketDayLow"))):
+        if hi and lo and lo <= price <= hi:  # Yahoo sends 0 for the range during some outages
+            out.update(hi=float(hi), lo=float(lo))
+            break
+    return out
 
 
 # ---------- scoring rules (keep in sync with the table on the page) ----------
@@ -116,57 +140,84 @@ def failing_since(errors, now_ts):
 def main():
     now = datetime.now(ET)
     metrics, errors = [], []
+    backups = []  # symbols read from the daily backup, reported so a long outage still raises an incident
 
     def safe(fn):
+        backups.clear()
         try:
             fn()
+            if backups:
+                errors.append(f"{fn.__name__}: no intraday data for {', '.join(backups)}, using daily prices")
         except Exception as e:  # one bad feed should not blank the page
             errors.append(f"{fn.__name__}: {e}")
 
     es = {}
     base = {}
 
-    def futures():
-        df = bars("ES=F", "5d")
+    def backup(sym):
+        d = daily(sym, now.date())
+        backups.append(sym)
+        return d
+
+    def quote(sym):
+        """Last price, % change, previous close, and the price's time if it came from the backup."""
+        try:
+            return *change(sym), None
+        except Exception:
+            d = backup(sym)
+            return d["last"], pct(d["last"], d["close"]), d["close"], d["asof"]
+
+    def session(sym):
+        """The futures session since 6 PM ET against the 4 PM close before it."""
+        try:
+            df = bars(sym, "5d")
+        except Exception:
+            if now.hour >= 18:  # a new session has started and the daily bars can't tell the two apart
+                raise
+            return backup(sym)
         on, close4 = session_window(df, now)
-        l = float(df["Close"].dropna().iloc[-1])
+        return dict(last=float(df["Close"].dropna().iloc[-1]), close=close4, hi=float(on["High"].max()), lo=float(on["Low"].min()),
+                    path=[[int(t.timestamp()), round(float(v), 2)] for t, v in on["Close"].dropna().iloc[::3].items()])
+
+    def futures():
+        es.update(session("ES=F"))
+        l, close4 = es["last"], es["close"]
         c = pct(l, close4)
-        es.update(last=l, close=close4, hi=float(on["High"].max()), lo=float(on["Low"].min()),
-                  path=[[int(t.timestamp()), round(float(v), 2)] for t, v in on["Close"].dropna().iloc[::3].items()])
-        metrics.append(dict(id="es", name="S&P futures", v=sign(c), sub=f"ES {num(l)}", k=k_fut(c),
+        ref = "previous close" if "asof" in es else "4 PM ET"
+        rng = f" Overnight range {num(es['lo'])} to {num(es['hi'])}." if "hi" in es else ""
+        metrics.append(dict(id="es", name="S&P futures", v=sign(c), sub=f"ES {num(l)}", k=k_fut(c), asof=es.get("asof"),
                             why="Change vs. yesterday's 4 PM close",
-                            more=f"ES {num(l)} vs. {num(close4)} at 4 PM ET, {sign(l - close4, 0, ' pts')}. Overnight range {num(es['lo'])} to {num(es['hi'])}."))
-        dn = bars("NQ=F", "5d")
-        _, nclose = session_window(dn, now)
-        nl = float(dn["Close"].dropna().iloc[-1])
+                            more=f"ES {num(l)} vs. {num(close4)} at {ref}, {sign(l - close4, 0, ' pts')}.{rng}"))
+        nq = session("NQ=F")
+        nl, nclose = nq["last"], nq["close"]
         nc = pct(nl, nclose)
         base.update({"ES=F": close4, "NQ=F": nclose})
-        metrics.append(dict(id="nq", name="Nasdaq futures", v=sign(nc), sub=f"NQ {num(nl)}", k=k_fut(nc),
+        metrics.append(dict(id="nq", name="Nasdaq futures", v=sign(nc), sub=f"NQ {num(nl)}", k=k_fut(nc), asof=nq.get("asof"),
                             why="Tech leading" if nc > c else "Tech lagging",
-                            more=f"NQ {num(nl)} vs. {num(nclose)} at 4 PM ET."))
+                            more=f"NQ {num(nl)} vs. {num(nclose)} at {ref}."))
 
     vix = {}
 
     def vixm():
-        l, c, p = change("^VIX")
+        l, c, p, at = quote("^VIX")
         vix["v"] = l
         base["^VIX"] = p
-        metrics.append(dict(id="vix", name="VIX", v=f"{l:.1f}", sub=sign(l - p, 1, ""), k=k_vix(l),
+        metrics.append(dict(id="vix", name="VIX", v=f"{l:.1f}", sub=sign(l - p, 1, ""), k=k_vix(l), asof=at,
                             why={"g": "Calm, under 15", "y": "15 to 20 is the caution zone", "r": "Fear, over 20"}[k_vix(l)],
                             more=f"VIX {l:.2f}, previous close {p:.2f}."))
 
     def dollar():
-        l, c, p = change("DX-Y.NYB")
+        l, c, p, at = quote("DX-Y.NYB")
         base["DX-Y.NYB"] = p
-        metrics.append(dict(id="dxy", name="Dollar (DXY)", v=f"{l:.1f}", sub=sign(c), k=k_dxy(c),
+        metrics.append(dict(id="dxy", name="Dollar (DXY)", v=f"{l:.1f}", sub=sign(c), k=k_dxy(c), asof=at,
                             why={"r": "Rising dollar is a headwind", "g": "Falling dollar is a tailwind", "y": "Dollar flat"}[k_dxy(c)],
                             more=f"DXY {l:.2f} vs. {p:.2f} previous close."))
 
     def tenyear():
-        l, c, p = change("^TNX")
+        l, c, p, at = quote("^TNX")
         base["^TNX"] = p
         bp = (l - p) * 100
-        metrics.append(dict(id="tnx", name="10Y yield", v=f"{l:.2f}%", sub=sign(bp, 0, " bps"), k=k_tnx(bp),
+        metrics.append(dict(id="tnx", name="10Y yield", v=f"{l:.2f}%", sub=sign(bp, 0, " bps"), k=k_tnx(bp), asof=at,
                             why={"r": "Jump over 5 bps", "y": "Up 2 to 5 bps", "g": "Yields steady or lower"}[k_tnx(bp)],
                             more=f"10-year at {l:.3f}% vs. {p:.3f}% previous close."))
 
@@ -183,20 +234,24 @@ def main():
         r = abs(off) / em if em else 0
         k = "g" if r <= 0.5 else "y" if r <= 1 else "r"
         es.update(em=em, em_src=src)
-        metrics.append(dict(id="em", name="Expected move", v=f"±{em:.0f}", sub=f"±{em / es['close'] * 100:.2f}%", k=k,
+        metrics.append(dict(id="em", name="Expected move", v=f"±{em:.0f}", sub=f"±{em / es['close'] * 100:.2f}%", k=k, asof=es.get("asof"),
                             why={"g": "Open in the middle of the range", "y": "Open in the outer quarter", "r": "Open outside the range"}[k],
                             more=f"From {src} {iv:.1f}: ES {num(es['close'] - em)} to {num(es['close'] + em)}. Price is using {r * 100:.0f}% of the move."))
 
     def gap():
         if not es:
             raise RuntimeError("needs ES")
+        g = pct(es["last"], es["close"])
+        if "hi" not in es:
+            metrics.append(dict(id="gap", name="Gap", v=sign(g, 1), sub="no range", k="y", asof=es.get("asof"),
+                                why="Overnight high/low unavailable", more=f"ES now {num(es['last'])}. The overnight range is missing from the feed."))
+            return
         l, hi, lo = es["last"], es["hi"], es["lo"]
-        g = pct(l, es["close"])
         span = hi - lo or 1
         beyond = max(pct(l, hi), pct(lo, l), 0)
         k = "r" if beyond >= 0.3 else "y" if (l - lo) / span > 0.9 or (l - lo) / span < 0.1 else "g"
         where = "at overnight high" if (l - lo) / span > 0.9 else "at overnight low" if (l - lo) / span < 0.1 else "inside range"
-        metrics.append(dict(id="gap", name="Gap", v=sign(g, 1), sub=where, k=k,
+        metrics.append(dict(id="gap", name="Gap", v=sign(g, 1), sub=where, k=k, asof=es.get("asof"),
                             why={"g": "Inside overnight high/low", "y": "Pressing an overnight extreme", "r": "Beyond overnight range"}[k],
                             more=f"Overnight range {num(lo)} to {num(hi)}, now {num(l)}."))
 
@@ -241,9 +296,9 @@ def main():
                             more=", ".join(f"{n} {sign(c)}" for n, c in ch.items())))
 
     def oil():
-        l, c, p = change("CL=F")
+        l, c, p, at = quote("CL=F")
         base["CL=F"] = p
-        metrics.append(dict(id="oil", name="Oil (WTI)", v=f"${l:.2f}", sub=sign(c, 1), k=k_oil(c),
+        metrics.append(dict(id="oil", name="Oil (WTI)", v=f"${l:.2f}", sub=sign(c, 1), k=k_oil(c), asof=at,
                             why={"g": "Within ±2%", "y": "Move of 2 to 4%", "r": "Move over 4%"}[k_oil(c)],
                             more=f"WTI {l:.2f} vs. {p:.2f} previous settle."))
 
@@ -294,16 +349,20 @@ def main():
         safe(fn)
 
     order = ["es", "nq", "vix", "breadth", "dxy", "tnx", "em", "gap", "econ", "os", "oil", "earn"]
+    working = len(metrics)
+    have = {m["id"] for m in metrics}
+    metrics += [dict(id=i, name=NAMES[i], v="–", sub="no data", k="x", why="Source is down, retrying",
+                     more="The data source isn't responding. This fills in by itself when it returns.") for i in order if i not in have]
     metrics.sort(key=lambda m: order.index(m["id"]))
     out = dict(updated=int(now.timestamp()), updated_et=now.strftime("%a %b %-d, %-I:%M %p ET"),
                metrics=metrics, events=events, es=es, base=base, errors=errors, failing=failing_since(errors, int(now.timestamp())))
     with open(OUT, "w") as f:
         json.dump(out, f, separators=(",", ":"))
-    print(f"wrote {len(metrics)} metrics, {len(events)} events, {len(errors)} errors")
+    print(f"wrote {working} metrics, {len(events)} events, {len(errors)} errors")
     for e in errors:
         print("  ", e)
-    if len(metrics) < MIN_METRICS:
-        sys.exit(f"only {len(metrics)} metrics, need {MIN_METRICS}")
+    if working < MIN_METRICS:
+        sys.exit(f"only {working} metrics, need {MIN_METRICS}")
 
 
 if __name__ == "__main__":
