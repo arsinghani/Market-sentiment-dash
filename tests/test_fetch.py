@@ -33,5 +33,23 @@ class DailyBackup(unittest.TestCase):
             self.daily(reply(7470, 7400), day=31)
 
 
+class FollowProxy(unittest.TestCase):
+    def follow(self, times, closes):
+        index = fetch.pd.DatetimeIndex([datetime(2026, 12, 31, h, m, tzinfo=fetch.ET) for h, m in times])
+        d = dict(last=7000.0, asof=int(datetime(2026, 12, 31, 8, 4, 59, tzinfo=fetch.ET).timestamp()))
+        with mock.patch.object(fetch, "bars", return_value=fetch.pd.DataFrame({"Close": closes}, index=index)):
+            return d, fetch.follow_proxy(d, "ES=F")
+
+    def test_applies_the_funds_move_since_the_price(self):
+        _, out = self.follow([(8, 0), (8, 30)], [700.0, 707.0])
+        self.assertAlmostEqual(out["last"], 7070)
+        self.assertEqual((out["est"], out["asof"]), ("SPY", int(datetime(2026, 12, 31, 8, 30, tzinfo=fetch.ET).timestamp())))
+
+    def test_keeps_the_price_when_the_fund_cannot_help(self):
+        for times in ([(4, 0), (8, 30)], [(7, 55), (8, 0)], [(8, 30), (8, 35)]):
+            d, out = self.follow(times, [700.0, 707.0])
+            self.assertEqual(out, d)
+
+
 if __name__ == "__main__":
     unittest.main()

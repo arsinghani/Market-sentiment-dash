@@ -69,8 +69,9 @@ Check <https://www.githubstatus.com> for a Pages problem, then the deploy step i
 
 The page works but a data source has been failing for over 10 minutes. `feeds_failing_since` gives the
 function name in `fetch.py`, and `errors` gives the message. A circle with no source turns gray and says
-"no data". If the error ends in "using daily prices", the circle still shows, with the time of its last price:
-Yahoo's intraday feed is down, which it usually fixes itself, so only tell the owner. Other usual causes:
+"no data". If the error ends in "using daily prices", Yahoo's intraday feed is down and the circle still
+shows, either estimated from SPY, QQQ or USO, or with the time of its last price. Yahoo usually fixes this
+itself, so only tell the owner. Other usual causes:
 
 - **econ**: the Forex Factory calendar URL or format changed.
 - **breadth**: the Wikipedia S&P 500 table changed.

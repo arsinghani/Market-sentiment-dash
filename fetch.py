@@ -23,6 +23,7 @@ MIN_METRICS = 6  # with fewer than this, fail the run so the last good page stay
 CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
 NAMES = dict(es="S&P futures", nq="Nasdaq futures", vix="VIX", breadth="Breadth", dxy="Dollar (DXY)", tnx="10Y yield",
              em="Expected move", gap="Gap", econ="Econ events", os="Overseas", oil="Oil (WTI)", earn="Mega-caps")
+PROXY = {"ES=F": "SPY", "NQ=F": "QQQ", "CL=F": "USO"}  # funds that track each future and trade from 4 AM to 8 PM ET
 MEGA = ["NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "AVGO"]
 TIER1 = ("CPI", "Non-Farm", "Nonfarm", "FOMC", "Federal Funds", "PCE", "GDP", "Unemployment Rate", "Fed Chair")
 
@@ -86,6 +87,17 @@ def daily(sym, today):
     return out
 
 
+def follow_proxy(d, sym):
+    """Yahoo's daily price can be an hour old. Move it by what the matching fund has done since."""
+    closes = bars(PROXY[sym], "2d")["Close"].dropna()
+    asof = datetime.fromtimestamp(d["asof"], ET)
+    then = closes[closes.index <= asof]
+    if then.empty or asof - then.index[-1] > timedelta(minutes=15) or closes.index[-1] <= asof:
+        return d  # the fund wasn't trading at that time, or has nothing newer
+    return {**d, "last": d["last"] * float(closes.iloc[-1] / then.iloc[-1]),
+            "asof": int(closes.index[-1].timestamp()), "est": PROXY[sym]}
+
+
 # ---------- scoring rules (keep in sync with the table on the page) ----------
 def k_fut(c):
     return "g" if c > 0.25 else "r" if c < -0.25 else "y"
@@ -140,7 +152,7 @@ def failing_since(errors, now_ts):
 def main():
     now = datetime.now(ET)
     metrics, errors = [], []
-    backups = []  # symbols read from the daily backup, reported so a long outage still raises an incident
+    backups = {}  # symbols read from the daily backup, reported so a long outage still raises an incident
 
     def safe(fn):
         backups.clear()
@@ -156,8 +168,17 @@ def main():
 
     def backup(sym):
         d = daily(sym, now.date())
-        backups.append(sym)
+        if sym in PROXY:
+            try:
+                d = follow_proxy(d, sym)
+            except Exception:
+                pass  # keep the older price, which the page labels with its time
+        backups[sym] = d
         return d
+
+    def why(sym, text):
+        fund = backups.get(sym, {}).get("est")
+        return f"Estimated from {fund}, futures feed down" if fund else text
 
     def quote(sym):
         """Last price, % change, previous close, and the price's time if it came from the backup."""
@@ -186,14 +207,14 @@ def main():
         ref = "previous close" if "asof" in es else "4 PM ET"
         rng = f" Overnight range {num(es['lo'])} to {num(es['hi'])}." if "hi" in es else ""
         metrics.append(dict(id="es", name="S&P futures", v=sign(c), sub=f"ES {num(l)}", k=k_fut(c), asof=es.get("asof"),
-                            why="Change vs. yesterday's 4 PM close",
+                            why=why("ES=F", "Change vs. yesterday's 4 PM close"),
                             more=f"ES {num(l)} vs. {num(close4)} at {ref}, {sign(l - close4, 0, ' pts')}.{rng}"))
         nq = session("NQ=F")
         nl, nclose = nq["last"], nq["close"]
         nc = pct(nl, nclose)
         base.update({"ES=F": close4, "NQ=F": nclose})
         metrics.append(dict(id="nq", name="Nasdaq futures", v=sign(nc), sub=f"NQ {num(nl)}", k=k_fut(nc), asof=nq.get("asof"),
-                            why="Tech leading" if nc > c else "Tech lagging",
+                            why=why("NQ=F", "Tech leading" if nc > c else "Tech lagging"),
                             more=f"NQ {num(nl)} vs. {num(nclose)} at {ref}."))
 
     vix = {}
@@ -299,7 +320,7 @@ def main():
         l, c, p, at = quote("CL=F")
         base["CL=F"] = p
         metrics.append(dict(id="oil", name="Oil (WTI)", v=f"${l:.2f}", sub=sign(c, 1), k=k_oil(c), asof=at,
-                            why={"g": "Within ±2%", "y": "Move of 2 to 4%", "r": "Move over 4%"}[k_oil(c)],
+                            why=why("CL=F", {"g": "Within ±2%", "y": "Move of 2 to 4%", "r": "Move over 4%"}[k_oil(c)]),
                             more=f"WTI {l:.2f} vs. {p:.2f} previous settle."))
 
     def mega():

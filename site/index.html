@@ -279,9 +279,9 @@ const R={
 };
 function applyLive(j){
  if(!D||!D.base||!j.q)return;
- for(const m of D.metrics){const r=R[m.id];const q=r&&j.q[r[0]];const b=r&&D.base[r[0]];if(q&&q.p&&b){Object.assign(m,r[1](q.p,b));if(m.asof)m.asof=q.t}}
+ for(const m of D.metrics){const r=R[m.id];const q=r&&j.q[r[0]];const b=r&&D.base[r[0]];if(q&&q.p&&b&&!(m.asof&&q.t<=m.asof)){Object.assign(m,r[1](q.p,b));if(m.asof)m.asof=q.t}}
  const es=D.es,q=j.q['ES=F'];
- if(es&&es.close&&q&&q.p){
+ if(es&&es.close&&q&&q.p&&!(es.asof&&q.t<=es.asof)){
   for(const m of D.metrics)if(m.asof&&(m.id==='em'||m.id==='gap'))m.asof=q.t;
   es.last=q.p;if(es.hi){es.hi=Math.max(es.hi,q.p);es.lo=Math.min(es.lo,q.p)}
   if(es.path&&j.t-es.path[es.path.length-1][0]>=60)es.path.push([j.t,q.p]);
