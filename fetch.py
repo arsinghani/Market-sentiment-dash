@@ -21,6 +21,7 @@ CAL_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 PUBLISHED_URL = "https://arsinghani.github.io/Market-sentiment-dash/data.json"
 MIN_METRICS = 6  # with fewer than this, fail the run so the last good page stays up
 CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
+MAX_PRICE_DAYS = 5  # a backup price older than this (longer than any holiday weekend) counts as no data
 NAMES = dict(es="S&P futures", nq="Nasdaq futures", vix="VIX", breadth="Breadth", dxy="Dollar (DXY)", tnx="10Y yield",
              em="Expected move", gap="Gap", econ="Econ events", os="Overseas", oil="Oil (WTI)", earn="Mega-caps")
 PROXY = {"ES=F": "SPY", "NQ=F": "QQQ", "CL=F": "USO"}  # funds that track each future and trade from 4 AM to 8 PM ET
@@ -66,21 +67,28 @@ def change(sym):
     return l, pct(l, p), p
 
 
-def daily(sym, today):
-    """Backup for when Yahoo's intraday bars are missing: today's and the previous day's daily bar."""
+def daily(sym, day):
+    """Backup for when Yahoo's intraday bars are missing: the last price against the close before the session dated `day`.
+
+    When nothing has traded in that session (holidays, weekends) this is the last price, unchanged, with its time.
+    """
     r = requests.get(CHART_URL + sym, params=dict(interval="1d", range="10d"), timeout=20, headers={"User-Agent": "Mozilla/5.0"})
     r.raise_for_status()
     res = r.json()["chart"]["result"][0]
     q = res["indicators"]["quote"][0]
     rows = [(datetime.fromtimestamp(t, ET).date(), h, lo, c) for t, h, lo, c in zip(res["timestamp"], q["high"], q["low"], q["close"])
             if None not in (h, lo, c)]
-    before = [x for x in rows if x[0] < today]
-    if not before or rows[-1][0] != today:
-        raise RuntimeError(f"no intraday or daily data for {sym}")
+    before = [x for x in rows if x[0] < day]
     meta = res["meta"]
+    at = datetime.fromtimestamp(meta["regularMarketTime"], ET)
+    if not before or day - at.date() > timedelta(days=MAX_PRICE_DAYS):
+        raise RuntimeError(f"no intraday or daily data for {sym}")
+    traded = rows[-1][0] == day
+    if not traded and at.date() < day and at.hour >= 18 and before[-1][0] == at.date():
+        raise RuntimeError(f"no previous close for {sym}")  # evening trades are mixed into the finished day's bar
     price = float(meta["regularMarketPrice"])
     out = dict(last=price, asof=int(meta["regularMarketTime"]), close=float(before[-1][3]))
-    for hi, lo in (rows[-1][1:3], (meta.get("regularMarketDayHigh"), meta.get("regularMarketDayLow"))):
+    for hi, lo in (rows[-1][1:3], (meta.get("regularMarketDayHigh"), meta.get("regularMarketDayLow"))) if traded else ():
         if hi and lo and lo <= price <= hi:  # Yahoo sends 0 for the range during some outages
             out.update(hi=float(hi), lo=float(lo))
             break
@@ -166,8 +174,8 @@ def main():
     es = {}
     base = {}
 
-    def backup(sym):
-        d = daily(sym, now.date())
+    def backup(sym, day=None):
+        d = daily(sym, day or now.date())
         if sym in PROXY:
             try:
                 d = follow_proxy(d, sym)
@@ -193,9 +201,8 @@ def main():
         try:
             df = bars(sym, "5d")
         except Exception:
-            if now.hour >= 18:  # a new session has started and the daily bars can't tell the two apart
-                raise
-            return backup(sym)
+            evening = now.hour >= 18 and now.weekday() not in (4, 5)  # the next day's session has started
+            return backup(sym, now.date() + timedelta(days=1) if evening else None)
         on, close4 = session_window(df, now)
         return dict(last=float(df["Close"].dropna().iloc[-1]), close=close4, hi=float(on["High"].max()), lo=float(on["Low"].min()),
                     path=[[int(t.timestamp()), round(float(v), 2)] for t, v in on["Close"].dropna().iloc[::3].items()])

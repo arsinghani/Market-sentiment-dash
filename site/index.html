@@ -186,7 +186,8 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const col={g:'var(--g)',y:'var(--y)',r:'var(--r)'},word={g:'green',y:'yellow',r:'red',x:'no data'};
 const kk=k=>col[k]||k==='x'?k:'y';
 // set only when a backup price is in use: say how old it is instead of passing it off as live
-const old=m=>m.asof&&Date.now()/1000-m.asof>1200?`Price from ${new Date(m.asof*1000).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'})} ET, feed delayed`:'';
+const etDay=t=>new Date(t*1000).toLocaleDateString('en-US',{weekday:'short',timeZone:'America/New_York'});
+const old=m=>{if(!m.asof||Date.now()/1000-m.asof<=1200)return '';const t=new Date(m.asof*1000).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'})+' ET',d=etDay(m.asof);return d===etDay(Date.now()/1000)?`Price from ${t}, feed delayed`:`Last price, ${d} ${t}`};
 const rules=[
  ['S&P / Nasdaq futures','Up more than 0.25%','Within ±0.25%','Down more than 0.25%'],
  ['VIX','Under 15','15 to 20','Over 20'],
