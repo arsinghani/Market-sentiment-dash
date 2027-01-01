@@ -21,8 +21,10 @@ CAL_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 PUBLISHED_URL = "https://arsinghani.github.io/Market-sentiment-dash/data.json"
 MIN_METRICS = 6  # with fewer than this, fail the run so the last good page stays up
 CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
+MAX_PRICE_DAYS = 5  # a backup price older than this (longer than any holiday weekend) counts as no data
 NAMES = dict(es="S&P futures", nq="Nasdaq futures", vix="VIX", breadth="Breadth", dxy="Dollar (DXY)", tnx="10Y yield",
              em="Expected move", gap="Gap", econ="Econ events", os="Overseas", oil="Oil (WTI)", earn="Mega-caps")
+PROXY = {"ES=F": "SPY", "NQ=F": "QQQ", "CL=F": "USO"}  # funds that track each future and trade from 4 AM to 8 PM ET
 MEGA = ["NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "AVGO"]
 TIER1 = ("CPI", "Non-Farm", "Nonfarm", "FOMC", "Federal Funds", "PCE", "GDP", "Unemployment Rate", "Fed Chair")
 
@@ -65,25 +67,43 @@ def change(sym):
     return l, pct(l, p), p
 
 
-def daily(sym, today):
-    """Backup for when Yahoo's intraday bars are missing: today's and the previous day's daily bar."""
+def daily(sym, day):
+    """Backup for when Yahoo's intraday bars are missing: the last price against the close before the session dated `day`.
+
+    When nothing has traded in that session (holidays, weekends) this is the last price, unchanged, with its time.
+    """
     r = requests.get(CHART_URL + sym, params=dict(interval="1d", range="10d"), timeout=20, headers={"User-Agent": "Mozilla/5.0"})
     r.raise_for_status()
     res = r.json()["chart"]["result"][0]
     q = res["indicators"]["quote"][0]
     rows = [(datetime.fromtimestamp(t, ET).date(), h, lo, c) for t, h, lo, c in zip(res["timestamp"], q["high"], q["low"], q["close"])
             if None not in (h, lo, c)]
-    before = [x for x in rows if x[0] < today]
-    if not before or rows[-1][0] != today:
-        raise RuntimeError(f"no intraday or daily data for {sym}")
+    before = [x for x in rows if x[0] < day]
     meta = res["meta"]
+    at = datetime.fromtimestamp(meta["regularMarketTime"], ET)
+    if not before or day - at.date() > timedelta(days=MAX_PRICE_DAYS):
+        raise RuntimeError(f"no intraday or daily data for {sym}")
+    traded = rows[-1][0] == day
+    if not traded and at.date() < day and at.hour >= 18 and before[-1][0] == at.date():
+        raise RuntimeError(f"no previous close for {sym}")  # evening trades are mixed into the finished day's bar
     price = float(meta["regularMarketPrice"])
     out = dict(last=price, asof=int(meta["regularMarketTime"]), close=float(before[-1][3]))
-    for hi, lo in (rows[-1][1:3], (meta.get("regularMarketDayHigh"), meta.get("regularMarketDayLow"))):
+    for hi, lo in (rows[-1][1:3], (meta.get("regularMarketDayHigh"), meta.get("regularMarketDayLow"))) if traded else ():
         if hi and lo and lo <= price <= hi:  # Yahoo sends 0 for the range during some outages
             out.update(hi=float(hi), lo=float(lo))
             break
     return out
+
+
+def follow_proxy(d, sym):
+    """Yahoo's daily price can be an hour old. Move it by what the matching fund has done since."""
+    closes = bars(PROXY[sym], "2d")["Close"].dropna()
+    asof = datetime.fromtimestamp(d["asof"], ET)
+    then = closes[closes.index <= asof]
+    if then.empty or asof - then.index[-1] > timedelta(minutes=15) or closes.index[-1] <= asof:
+        return d  # the fund wasn't trading at that time, or has nothing newer
+    return {**d, "last": d["last"] * float(closes.iloc[-1] / then.iloc[-1]),
+            "asof": int(closes.index[-1].timestamp()), "est": PROXY[sym]}
 
 
 # ---------- scoring rules (keep in sync with the table on the page) ----------
@@ -140,7 +160,7 @@ def failing_since(errors, now_ts):
 def main():
     now = datetime.now(ET)
     metrics, errors = [], []
-    backups = []  # symbols read from the daily backup, reported so a long outage still raises an incident
+    backups = {}  # symbols read from the daily backup, reported so a long outage still raises an incident
 
     def safe(fn):
         backups.clear()
@@ -154,10 +174,19 @@ def main():
     es = {}
     base = {}
 
-    def backup(sym):
-        d = daily(sym, now.date())
-        backups.append(sym)
+    def backup(sym, day=None):
+        d = daily(sym, day or now.date())
+        if sym in PROXY:
+            try:
+                d = follow_proxy(d, sym)
+            except Exception:
+                pass  # keep the older price, which the page labels with its time
+        backups[sym] = d
         return d
+
+    def why(sym, text):
+        fund = backups.get(sym, {}).get("est")
+        return f"Estimated from {fund}, futures feed down" if fund else text
 
     def quote(sym):
         """Last price, % change, previous close, and the price's time if it came from the backup."""
@@ -172,9 +201,8 @@ def main():
         try:
             df = bars(sym, "5d")
         except Exception:
-            if now.hour >= 18:  # a new session has started and the daily bars can't tell the two apart
-                raise
-            return backup(sym)
+            evening = now.hour >= 18 and now.weekday() not in (4, 5)  # the next day's session has started
+            return backup(sym, now.date() + timedelta(days=1) if evening else None)
         on, close4 = session_window(df, now)
         return dict(last=float(df["Close"].dropna().iloc[-1]), close=close4, hi=float(on["High"].max()), lo=float(on["Low"].min()),
                     path=[[int(t.timestamp()), round(float(v), 2)] for t, v in on["Close"].dropna().iloc[::3].items()])
@@ -186,14 +214,14 @@ def main():
         ref = "previous close" if "asof" in es else "4 PM ET"
         rng = f" Overnight range {num(es['lo'])} to {num(es['hi'])}." if "hi" in es else ""
         metrics.append(dict(id="es", name="S&P futures", v=sign(c), sub=f"ES {num(l)}", k=k_fut(c), asof=es.get("asof"),
-                            why="Change vs. yesterday's 4 PM close",
+                            why=why("ES=F", "Change vs. yesterday's 4 PM close"),
                             more=f"ES {num(l)} vs. {num(close4)} at {ref}, {sign(l - close4, 0, ' pts')}.{rng}"))
         nq = session("NQ=F")
         nl, nclose = nq["last"], nq["close"]
         nc = pct(nl, nclose)
         base.update({"ES=F": close4, "NQ=F": nclose})
         metrics.append(dict(id="nq", name="Nasdaq futures", v=sign(nc), sub=f"NQ {num(nl)}", k=k_fut(nc), asof=nq.get("asof"),
-                            why="Tech leading" if nc > c else "Tech lagging",
+                            why=why("NQ=F", "Tech leading" if nc > c else "Tech lagging"),
                             more=f"NQ {num(nl)} vs. {num(nclose)} at {ref}."))
 
     vix = {}
@@ -299,7 +327,7 @@ def main():
         l, c, p, at = quote("CL=F")
         base["CL=F"] = p
         metrics.append(dict(id="oil", name="Oil (WTI)", v=f"${l:.2f}", sub=sign(c, 1), k=k_oil(c), asof=at,
-                            why={"g": "Within ±2%", "y": "Move of 2 to 4%", "r": "Move over 4%"}[k_oil(c)],
+                            why=why("CL=F", {"g": "Within ±2%", "y": "Move of 2 to 4%", "r": "Move over 4%"}[k_oil(c)]),
                             more=f"WTI {l:.2f} vs. {p:.2f} previous settle."))
 
     def mega():
